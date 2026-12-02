@@ -12,7 +12,7 @@
     return {
       def: def, x: x, y: FLOOR, vx: 0, vy: 0, dir: dir,
       hp: def.hp, maxHp: def.hp, mana: 0,
-      state: 'idle', stateT: 0, move: null, moveKind: null, moveHitsLeft: 0, moveHitTick: 0,
+      state: 'idle', stateT: 0, move: null, moveKind: null, moveKey: null, moveHitsLeft: 0, moveHitTick: 0,
       crouch: false, airborne: false, blocking: false, charging: false,
       rage: false, rageUltraUsed: false, parry: false, armor: 0,
       cooldowns: [0, 0, 0, 0], roundsWon: 0,
@@ -190,7 +190,7 @@
     } else if (def.state !== 'juggled') {
       def.state = 'hitstun'; def.stateT = 0;
       def.hitstun = 10 + Math.min(14, Math.round(dmg / 6));
-      def.move = null;
+      def.move = null; def.moveKey = null;
     }
     if (def.hp <= 0) {
       def.hp = 0;
@@ -306,7 +306,7 @@
         var total = m ? m.startup + m.active + m.recovery : 10;
         if (f.stateT >= total) {
           // Chain cancel window: allow next basic attack immediately.
-          f.state = 'idle'; f.stateT = 0; f.move = null; f.moveKind = null; f.parry = false;
+          f.state = 'idle'; f.stateT = 0; f.move = null; f.moveKind = null; f.moveKey = null; f.parry = false;
         } else if (f.stateT >= m.startup + m.active) {
           // Recovery: chain into P/K/L.
           if (input.pressedPunch) tryAttack(match, f, foe, 'punch', true);
@@ -389,6 +389,7 @@
     if (!f.airborne && (key === 'airP' || key === 'airK')) return;
     startMove(f, Object.assign({}, mv, { kind: 'basic' }), key === 'launcher' ? 'launcher' : 'strike');
     f.move.kind = 'basic';
+    f.moveKey = key;
   }
 
   function trySkill(match, f, foe, idx) {
@@ -402,10 +403,11 @@
     f.cooldowns[idx] = sk.cd;
     var mv = Object.assign({}, sk, { kind: 'skill' });
     if (sk.kind === 'parry') {
-      f.state = 'parry'; f.stateT = 0; f.parry = true; f.move = mv; f.moveKind = 'parry';
+      f.state = 'parry'; f.stateT = 0; f.parry = true; f.move = mv; f.moveKind = 'parry'; f.moveKey = 'skill' + idx;
       return;
     }
     startMove(f, mv, sk.kind, idx);
+    f.moveKey = 'skill' + idx;
   }
 
   function tryUltra(match, f, foe) {

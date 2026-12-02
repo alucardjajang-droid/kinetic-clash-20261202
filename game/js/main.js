@@ -15,7 +15,7 @@
     brainDummy: null,
     paused: false,
     frozen: false,
-    assets: { arenas: {}, portraits: {} },
+    assets: { arenas: {}, portraits: {}, sprites: {} },
     mode: 'ladder',
     lastPick: { p1: 'satria', p2: 'kenjiro', arena: 0, diff: 'normal' },
     stage: 1, score: 0, credits: 3,
@@ -42,6 +42,13 @@
     });
     KC.FIGHTERS.forEach(function (f) {
       jobs.push(loadImage('assets/portraits/' + f.id + '.jpg').then(function (img) { game.assets.portraits[f.id] = img; }));
+      // Illustrated sprite poses: one PNG per combat state.
+      game.assets.sprites[f.id] = {};
+      KC.SPRITE_POSES.forEach(function (pose) {
+        jobs.push(loadImage('assets/fighters/' + f.id + '/' + pose + '.png').then(function (img) {
+          game.assets.sprites[f.id][pose] = img ? KC.prepareSprite(img, pose === 'ko') : null;
+        }));
+      });
     });
     return Promise.all(jobs);
   };

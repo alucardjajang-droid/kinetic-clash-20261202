@@ -1,5 +1,5 @@
 // Kinetic Clash: World Circuit — renderer.js
-// Canvas 2D drawing: arena backdrop + particles, illustrated skeletal-rig
+// Canvas 2D drawing: arena backdrop + particles, illustrated sprite-frame
 // fighters, hit sparks, aura, camera shake/zoom and the hitbox overlay.
 // One clear job: everything the eye sees inside the fight canvas.
 (function () {
@@ -117,99 +117,79 @@
     ctx.restore();
   };
 
-  // ---- Skeletal rig ----
-  // Pose joints are computed in fighter-local space (dir applied by caller via ctx transform).
-  function poseJoints(f) {
-    var t = f.stateT;
-    var idle = Math.sin(f.animT / 18) * 2;
-    var j = {
-      hipY: -96, shoulderY: -172, headY: -204, lean: 0,
-      footF: { x: 24, y: 0 }, footB: { x: -24, y: 0 },
-      kneeF: { x: 18, y: -48 }, kneeB: { x: -18, y: -48 },
-      handF: { x: 26, y: -120 }, handB: { x: -22, y: -118 },
-      elbowF: { x: 30, y: -150 }, elbowB: { x: -28, y: -148 },
-      armReach: 0,
-    };
-    if (f.state === 'crouch' || f.crouch) {
-      j.hipY = -68; j.shoulderY = -138; j.headY = -168; j.lean = 8;
-      j.footF = { x: 30, y: 0 }; j.footB = { x: -26, y: 0 };
-      j.kneeF = { x: 34, y: -34 }; j.kneeB = { x: -16, y: -36 };
-      j.handF = { x: 24, y: -96 }; j.handB = { x: -20, y: -94 };
-    } else if (f.state === 'walk') {
-      var sw = Math.sin(f.animT / 7) * 14;
-      j.footF = { x: 24 + sw, y: -Math.max(0, Math.cos(f.animT / 7)) * 6 };
-      j.footB = { x: -24 - sw, y: -Math.max(0, -Math.cos(f.animT / 7)) * 6 };
-      j.handF = { x: 26 - sw * 0.5, y: -120 }; j.handB = { x: -22 + sw * 0.5, y: -118 };
-      j.hipY = -96 + idle * 0.4;
-    } else if (f.state === 'jump' || f.airborne) {
-      j.footF = { x: 20, y: -34 }; j.footB = { x: -18, y: -26 };
-      j.kneeF = { x: 26, y: -60 }; j.kneeB = { x: -14, y: -56 };
-      j.handF = { x: 30, y: -150 }; j.handB = { x: -26, y: -146 };
-      j.hipY = -92;
-    } else {
-      j.hipY = -96 + idle; j.shoulderY = -172 + idle; j.headY = -204 + idle;
-    }
-    if (f.state === 'block') {
-      j.handF = { x: 34, y: -168 }; j.handB = { x: 30, y: -140 };
-      j.elbowF = { x: 26, y: -150 }; j.elbowB = { x: 20, y: -128 };
-      j.lean = -6;
-    }
-    if (f.state === 'hitstun' || f.state === 'juggled') {
-      j.lean = -16;
-      j.handF = { x: 10, y: -190 }; j.handB = { x: -30, y: -186 };
-      j.headY -= 6;
-    }
-    if (f.state === 'charge') {
-      j.lean = 6; j.hipY = -88;
-      j.handF = { x: 6, y: -130 }; j.handB = { x: -14, y: -128 };
-    }
-    if (f.state === 'parry') {
-      j.handF = { x: 30, y: -150 }; j.handB = { x: 28, y: -128 };
-      j.elbowF = { x: 18, y: -150 }; j.elbowB = { x: 16, y: -130 };
-    }
-    // Attack poses by move kind + phase.
-    if (f.state === 'attack' && f.move) {
-      var mv = f.move, phase = t < mv.startup ? 0 : (t < mv.startup + mv.active ? 1 : 2);
-      var ext = phase === 1 ? 1 : (phase === 0 ? 0.35 : 0.15);
-      var kind = f.moveKind || 'strike';
-      if (kind === 'strike' || kind === 'dashstrike' || kind === 'launcher') {
-        if (mv.height === 'low') {
-          j.footF = { x: 26 + 66 * ext, y: -8 }; j.kneeF = { x: 34, y: -40 };
-          j.lean = 10;
-        } else if (kind === 'launcher') {
-          j.handF = { x: 30 + 30 * ext, y: -196 - 26 * ext }; j.elbowF = { x: 34, y: -168 };
-          j.lean = -10; j.hipY = -100;
-        } else {
-          j.handF = { x: 28 + 62 * ext, y: -142 }; j.elbowF = { x: 36, y: -150 };
-          j.lean = 10; j.armReach = ext;
+  // ---- Sprite frames ----
+  // Each fighter has 8 pre-rendered illustrated poses in
+  // assets/fighters/<id>/<pose>.png (transparent PNG, keyed from magenta).
+  // prepareSprite measures the opaque content box and pre-renders a white
+  // silhouette for the hit-flash. Only the content box is ever blitted,
+  // bottom-centre anchored on the feet.
+  KC.prepareSprite = function (img, wide) {
+    var c = document.createElement('canvas');
+    c.width = img.naturalWidth || img.width;
+    c.height = img.naturalHeight || img.height;
+    var g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    var box = { x: 0, y: 0, w: c.width, h: c.height };
+    try {
+      var d = g.getImageData(0, 0, c.width, c.height).data;
+      var minx = c.width, miny = c.height, maxx = -1, maxy = -1;
+      for (var y = 0; y < c.height; y++) {
+        for (var x = 0; x < c.width; x++) {
+          if (d[(y * c.width + x) * 4 + 3] > 12) {
+            if (x < minx) minx = x;
+            if (x > maxx) maxx = x;
+            if (y < miny) miny = y;
+            if (y > maxy) maxy = y;
+          }
         }
-      } else if (kind === 'projectile' || kind === 'breath' || kind === 'vortex') {
-        j.handF = { x: 30 + 40 * ext, y: -150 }; j.handB = { x: 28 + 40 * ext, y: -132 };
-        j.lean = 8;
-      } else if (kind === 'pounce' || kind === 'ram') {
-        j.lean = 14; j.footF = { x: 30, y: -20 }; j.handF = { x: 34, y: -160 };
-      } else if (kind === 'armor') {
-        j.handF = { x: 44, y: -150 }; j.handB = { x: -44, y: -150 }; j.lean = -8;
-      } else if (kind === 'trap' || kind === 'spring') {
-        j.hipY = -70; j.handF = { x: 40, y: -60 }; j.lean = 12;
-        if (kind === 'spring') { j.footF = { x: 26 + 90 * ext, y: -10 }; j.kneeF = { x: 40, y: -40 }; }
-      } else if (kind === 'toss') {
-        j.handF = { x: 34, y: -190 - 20 * ext }; j.lean = -8;
       }
+      if (maxx >= 0) box = { x: minx, y: miny, w: maxx - minx + 1, h: maxy - miny + 1 };
+    } catch (e) {
+      // Canvas tainted (should not happen for same-origin files): fall back
+      // to the full image box.
     }
-    if (f.state === 'ko') {
-      j.hipY = -20; j.shoulderY = -24; j.headY = -22; j.lean = 0;
-      j.footF = { x: 70, y: -6 }; j.footB = { x: 60, y: -14 };
-      j.kneeF = { x: 40, y: -12 }; j.kneeB = { x: 34, y: -16 };
-      j.handF = { x: -50, y: -10 }; j.handB = { x: -70, y: -6 };
-    }
-    return j;
-  }
+    var white = document.createElement('canvas');
+    white.width = c.width;
+    white.height = c.height;
+    var wg = white.getContext('2d');
+    wg.drawImage(img, 0, 0);
+    wg.globalCompositeOperation = 'source-in';
+    wg.fillStyle = '#ffffff';
+    wg.fillRect(0, 0, white.width, white.height);
+    return { img: img, x: box.x, y: box.y, w: box.w, h: box.h, wide: !!wide, white: white };
+  };
 
-  function limb(ctx, x1, y1, x2, y2, w, color) {
-    ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-  }
+  KC.SPRITE_POSES = ['idle', 'walk', 'punch', 'kick', 'launcher', 'guard', 'hit', 'ko'];
+
+  // On-screen draw height (px) per pose. Standing poses are 235 px tall so
+  // the sprite matches the 235 px hurtbox; the low guard stance is shorter;
+  // KO is width-driven instead (lying body, ~250 px long).
+  KC.POSE_HEIGHT = { idle: 235, walk: 235, punch: 235, kick: 235, launcher: 235, guard: 195, hit: 230, ko: 0 };
+  KC.KO_WIDTH = 250;
+
+  // Map a combat state (+ the move that is playing) to a sprite pose.
+  KC.spritePoseFor = function (f) {
+    var st = f.state;
+    if (st === 'ko' || st === 'knockdown') return 'ko';
+    if (st === 'hitstun' || st === 'juggled') return 'hit';
+    if (st === 'block' || st === 'parry' || st === 'crouch') return 'guard';
+    if (st === 'charge') return 'idle';
+    if (st === 'walk' || st === 'dash') return 'walk';
+    if (st === 'jump') return 'launcher';
+    if (st === 'ultra') return 'launcher';
+    if (st === 'attack') {
+      var k = f.moveKey || '';
+      if (k === 'punch' || k === 'crouchP' || k === 'airP') return 'punch';
+      if (k === 'kick' || k === 'crouchK' || k === 'airK') return 'kick';
+      if (k === 'launcher') return 'launcher';
+      var kind = f.moveKind || 'strike';
+      if (kind === 'launcher') return 'launcher';
+      if (kind === 'pounce' || kind === 'ram' || kind === 'spring') return 'kick';
+      if (kind === 'armor' || kind === 'parry') return 'guard';
+      return 'punch';
+    }
+    return 'idle';
+  };
 
   KC.drawFighter = function (ctx, f, time) {
     var def = f.def, C = def.colors;
@@ -243,93 +223,34 @@
       }
     }
 
-    var j = poseJoints(f);
-    var hip = { x: 0, y: j.hipY };
-    var shoulder = { x: j.lean, y: j.shoulderY };
-    var head = { x: j.lean * 1.4, y: j.headY };
-    var white = flash ? '#ffffff' : null;
-    var main = white || C.main, dark = white || C.dark, accent = white || C.accent, skin = white || C.skin;
-
-    // Back leg + arm first.
-    limb(ctx, hip.x, hip.y, j.kneeB.x, j.kneeB.y, 15, dark);
-    limb(ctx, j.kneeB.x, j.kneeB.y, j.footB.x, j.footB.y, 13, dark);
-    limb(ctx, shoulder.x, shoulder.y, j.elbowB.x, j.elbowB.y, 13, dark);
-    limb(ctx, j.elbowB.x, j.elbowB.y, j.handB.x, j.handB.y, 11, skin);
-    // Torso.
-    limb(ctx, hip.x, hip.y, shoulder.x, shoulder.y, 34, main);
-    // Belt / trim.
-    ctx.strokeStyle = white || C.trim; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(hip.x - 16, hip.y + 2); ctx.lineTo(hip.x + 16, hip.y + 2); ctx.stroke();
-    // Chest emblem.
-    ctx.fillStyle = accent;
-    ctx.beginPath(); ctx.arc(shoulder.x, shoulder.y + 16, 7, 0, Math.PI * 2); ctx.fill();
-    // Front leg + arm.
-    limb(ctx, hip.x, hip.y, j.kneeF.x, j.kneeF.y, 16, main);
-    limb(ctx, j.kneeF.x, j.kneeF.y, j.footF.x, j.footF.y, 14, accent);
-    limb(ctx, shoulder.x, shoulder.y, j.elbowF.x, j.elbowF.y, 14, main);
-    limb(ctx, j.elbowF.x, j.elbowF.y, j.handF.x, j.handF.y, 12, skin);
-    // Gloves / bionic hand glow.
-    ctx.fillStyle = white || C.glow;
-    ctx.beginPath(); ctx.arc(j.handF.x, j.handF.y, 9, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(j.handB.x, j.handB.y, 8, 0, Math.PI * 2); ctx.fill();
-
-    // Head.
-    ctx.fillStyle = skin;
-    ctx.beginPath(); ctx.arc(head.x, head.y, 21, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.arc(head.x, head.y, 21, 0, Math.PI * 2); ctx.stroke();
-    // Eyes (fierce).
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(head.x + 4, head.y - 5, 7, 3);
-    // Prop / silhouette per fighter.
-    ctx.fillStyle = white || C.dark;
-    if (def.prop === 'gauntlet') {
-      ctx.beginPath(); ctx.moveTo(head.x - 20, head.y - 8); ctx.lineTo(head.x - 2, head.y - 30); ctx.lineTo(head.x + 14, head.y - 26); ctx.lineTo(head.x + 20, head.y - 8); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = accent; ctx.fillRect(head.x - 20, head.y - 12, 40, 4);
-    } else if (def.prop === 'bionic') {
-      ctx.beginPath(); ctx.moveTo(head.x - 18, head.y - 10);
-      for (var s = 0; s < 5; s++) ctx.lineTo(head.x - 16 + s * 8, head.y - 34 - (s % 2) * 8);
-      ctx.lineTo(head.x + 18, head.y - 10); ctx.closePath(); ctx.fill();
-    } else if (def.prop === 'ribbon') {
-      ctx.strokeStyle = white || C.accent; ctx.lineWidth = 5; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(head.x - 18, head.y - 14);
-      ctx.quadraticCurveTo(head.x - 44, head.y - 30 + Math.sin(time / 200) * 6, head.x - 58, head.y - 6);
-      ctx.stroke();
-      ctx.beginPath(); ctx.arc(head.x, head.y - 16, 20, Math.PI, 0); ctx.fillStyle = white || C.main; ctx.fill();
-    } else if (def.prop === 'wok') {
-      ctx.fillStyle = white || '#111827';
-      ctx.beginPath(); ctx.arc(head.x - 4, head.y - 18, 16, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = white || '#f8fafc';
-      ctx.fillRect(head.x - 20, head.y - 22, 34, 6);
-      // Wok on the back shoulder.
-      ctx.fillStyle = white || '#1f2937';
-      ctx.beginPath(); ctx.ellipse(shoulder.x - 34, shoulder.y + 6, 26, 20, -0.4, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = white || C.accent; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(shoulder.x - 34, shoulder.y + 6, 26, 20, -0.4, 0, Math.PI * 2); ctx.stroke();
-    } else if (def.prop === 'goggles') {
-      ctx.fillStyle = white || C.accent;
-      ctx.beginPath(); ctx.arc(head.x + 2, head.y - 6, 8, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(head.x + 18, head.y - 6, 8, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#111827';
-      ctx.beginPath(); ctx.arc(head.x + 2, head.y - 6, 4, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(head.x + 18, head.y - 6, 4, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = white || '#e5e7eb';
-      ctx.beginPath(); ctx.moveTo(head.x - 20, head.y - 12);
-      for (var g2 = 0; g2 < 4; g2++) ctx.lineTo(head.x - 14 + g2 * 10, head.y - 30 - (g2 % 2) * 7);
-      ctx.lineTo(head.x + 20, head.y - 12); ctx.closePath(); ctx.fill();
-    } else if (def.prop === 'cat') {
-      ctx.fillStyle = white || C.main;
-      ctx.beginPath(); ctx.moveTo(head.x - 18, head.y - 14); ctx.lineTo(head.x - 12, head.y - 36); ctx.lineTo(head.x - 2, head.y - 18); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(head.x + 4, head.y - 18); ctx.lineTo(head.x + 12, head.y - 36); ctx.lineTo(head.x + 18, head.y - 14); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = white || '#111827';
-      ctx.fillRect(head.x + 2, head.y - 8, 16, 5);
-      // Tail.
-      ctx.strokeStyle = white || C.main; ctx.lineWidth = 9; ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(hip.x - 14, hip.y + 6);
-      ctx.quadraticCurveTo(hip.x - 60, hip.y - 10 + Math.sin(time / 160) * 10, hip.x - 52, hip.y - 60);
-      ctx.stroke();
-      // Belt.
-      ctx.fillStyle = white || C.accent; ctx.fillRect(hip.x - 18, hip.y - 4, 36, 8);
+    var pose = KC.spritePoseFor(f);
+    var spr = null;
+    var game = KC.game;
+    if (game && game.assets && game.assets.sprites && game.assets.sprites[def.id]) {
+      spr = game.assets.sprites[def.id][pose] || null;
+    }
+    if (spr) {
+      var dh, dw, scale;
+      if (spr.wide) {
+        dw = KC.KO_WIDTH;
+        scale = dw / spr.w;
+        dh = spr.h * scale;
+      } else {
+        dh = KC.POSE_HEIGHT[pose] || 235;
+        scale = dh / spr.h;
+        dw = spr.w * scale;
+      }
+      // Gentle idle bob; the sprite rests on the floor (bottom = f.y).
+      var bob = (pose === 'idle' || pose === 'walk') ? Math.sin(f.animT / 18) * 2 : 0;
+      var img = (flash && spr.white) ? spr.white : spr.img;
+      ctx.drawImage(img, spr.x, spr.y, spr.w, spr.h, -dw / 2, -dh + bob, dw, dh);
+    } else {
+      // Fallback if a sprite failed to load: a simple coloured silhouette
+      // so the game never breaks.
+      ctx.fillStyle = C.main;
+      ctx.beginPath(); ctx.ellipse(0, -110, 34, 78, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = C.skin;
+      ctx.beginPath(); ctx.arc(0, -212, 20, 0, Math.PI * 2); ctx.fill();
     }
     ctx.restore();
   };
@@ -364,7 +285,7 @@
   // Hurtbox / attack box in world space (shared with combat.js).
   KC.hurtBox = function (f) {
     var crouch = f.crouch || f.state === 'crouch';
-    var h = f.state === 'ko' ? 50 : (crouch ? 150 : 215);
+    var h = f.state === 'ko' ? 50 : (crouch ? 190 : 235);
     var top = f.state === 'ko' ? f.y - 46 : f.y - h;
     return { x: f.x - 34, y: top, w: 68, h: h };
   };
@@ -372,9 +293,9 @@
     if (!f.move) return null;
     var mv = f.move;
     var reach = mv.range;
-    var yTop = f.y - 190, yBot = f.y - 20;
+    var yTop = f.y - 210, yBot = f.y - 20;
     if (mv.height === 'low') { yTop = f.y - 70; yBot = f.y; }
-    if (mv.height === 'high') { yTop = f.y - 215; yBot = f.y - 90; }
+    if (mv.height === 'high') { yTop = f.y - 240; yBot = f.y - 100; }
     var x0 = f.dir === 1 ? f.x + 10 : f.x - 10 - reach;
     return { x: x0, y: yTop, w: reach, h: yBot - yTop };
   };
