@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kinetic Clash: World Circuit</title>
+<link rel="stylesheet" href="styles.css">
+<script defer src="js/config.js"></script>
+<script defer src="js/audio.js"></script>
+<script defer src="js/fighters.js"></script>
+<script defer src="js/renderer.js"></script>
+<script defer src="js/combat.js"></script>
+<script defer src="js/ai.js"></script>
+<script defer src="js/ui.js"></script>
+<script defer src="js/main.js"></script>
+</head>
+<body>
+<div id="app">
+  <canvas id="game-canvas" width="1280" height="720"></canvas>
+  <div id="js-error" style="display:none"></div>
+
+  <!-- ============ FIGHT SCREEN (HUD over the canvas) ============ -->
+  <div id="screen-fight" class="screen">
+    <div class="hud-top">
+      <div class="hud-row1">
+        <div id="credits-badge" class="corner-badge">CREDITS ★★★</div>
+        <div class="score-wrap">
+          <div class="score-label">SCORE</div>
+          <div id="score">0</div>
+        </div>
+        <div id="stage-badge" class="corner-badge">STAGE 1 / 5</div>
+      </div>
+      <div class="hud-row2">
+        <div id="hud-p1" class="hud-side">
+          <img id="portrait-p1" class="hud-portrait" src="assets/portraits/satria.jpg" alt="P1">
+          <div class="hud-bars">
+            <div class="hud-name-row"><span id="name-p1">SATRIA VEX</span><span id="stars-p1" class="round-stars">☆☆</span></div>
+            <div class="hp-bar"><div id="hp-p1" class="hp-fill p1"></div></div>
+            <div class="hp-num"><span id="hpnum-p1">1000 / 1000</span><span class="mana-label">MANA</span></div>
+            <div class="mana-bar"><div id="mana-p1" class="mana-fill"></div></div>
+          </div>
+        </div>
+        <div id="timer">60</div>
+        <div id="hud-p2" class="hud-side right">
+          <img id="portrait-p2" class="hud-portrait" src="assets/portraits/kenjiro.jpg" alt="P2">
+          <div class="hud-bars">
+            <div class="hud-name-row"><span id="stars-p2" class="round-stars">☆☆</span><span id="name-p2">KENJIRO KUROGANE</span></div>
+            <div class="hp-bar"><div id="hp-p2" class="hp-fill p2"></div></div>
+            <div class="hp-num"><span class="mana-label">MANA</span><span id="hpnum-p2">960 / 960</span></div>
+            <div class="mana-bar"><div id="mana-p2" class="mana-fill"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="training-toolbar">
+      <button id="tb-dummy" type="button">DUMMY: STAND</button>
+      <button id="tb-meter" type="button">METER: OFF</button>
+      <button id="tb-hitbox" type="button">HITBOX: OFF</button>
+      <button id="tb-reset" type="button">RESET</button>
+      <button id="tb-moves" type="button">MOVES</button>
+    </div>
+
+    <div id="announce"></div>
+    <div id="combo"></div>
+
+    <div class="hud-corner-btns">
+      <button id="btn-pause" type="button">❚❚ PAUSE</button>
+      <button id="btn-moves-fight" type="button">MOVES</button>
+    </div>
+    <div id="skill-bar"></div>
+
+    <div id="pause-overlay">
+      <div class="panel">
+        <h2>PAUSED</h2>
+        <p>Take a breath, challenger.</p>
+        <button id="btn-resume" type="button" class="big-btn">RESUME</button>
+        <button id="btn-quit-fight" type="button" class="big-btn ghost">QUIT TO TITLE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ TITLE ============ -->
+  <div id="screen-title" class="screen overlay">
+    <div class="title-inner">
+      <div class="logo-kicker">THE WORLD CIRCUIT AWAITS</div>
+      <h1 class="logo">KINETIC<br>CLASH</h1>
+      <div class="logo-sub">WORLD CIRCUIT</div>
+      <p class="tagline">Six original fighters. Five world arenas. One champion.<br>
+      Chain punches into launchers, juggle them in the air, and finish with a Rage Ultra.</p>
+      <div id="title-best">NO LADDER RUN YET — GOOD LUCK, CHALLENGER</div>
+      <div class="mode-buttons">
+        <button id="btn-ladder" type="button" class="mode-btn"><span class="mode-title">ARCADE LADDER</span><span class="mode-desc">5 stages · 3 credits · Final boss in orbit</span></button>
+        <button id="btn-versus" type="button" class="mode-btn"><span class="mode-title">VERSUS CPU</span><span class="mode-desc">Pick your rival, arena &amp; difficulty</span></button>
+        <button id="btn-training" type="button" class="mode-btn"><span class="mode-title">TRAINING DOJO</span><span class="mode-desc">Infinite timer · Dummy · Hitboxes</span></button>
+      </div>
+      <div class="title-foot">
+        <span>Move <b>A / D</b> · Jump <b>W</b> · Punch <b>J</b> · Kick <b>K</b> · Launcher <b>L</b> · Skills <b>U I O P</b> · Ultra <b>N</b> · Charge <b>H</b></span>
+        <span class="title-foot-btns">
+          <button id="btn-keys-title" type="button">KEYBINDS</button>
+          <button id="btn-sound" type="button">SOUND: ON</button>
+        </span>
+      </div>
+      <div class="title-credit">100% offline · No network · A Kinetic Clash original</div>
+    </div>
+  </div>
+
+  <!-- ============ FIGHTER SELECT ============ -->
+  <div id="screen-select" class="screen overlay">
+    <div class="select-inner">
+      <h2 id="select-title">ARCADE LADDER — CHOOSE YOUR FIGHTER</h2>
+      <p id="select-sub"></p>
+      <div id="fighter-grid" class="fighter-grid"></div>
+      <div id="versus-options">
+        <div class="versus-block">
+          <h3>CPU RIVAL</h3>
+          <div id="cpu-grid" class="fighter-grid small"></div>
+        </div>
+        <div class="versus-block">
+          <h3>ARENA</h3>
+          <div id="arena-row" class="chip-row"></div>
+          <h3>DIFFICULTY</h3>
+          <div id="diff-row" class="chip-row"></div>
+        </div>
+      </div>
+      <p id="training-note">Training dummy defaults to your rival pick. Toolbar controls dummy, meter, hitboxes and the move list mid-fight.</p>
+      <div class="select-foot">
+        <button id="btn-select-back" type="button" class="big-btn ghost">BACK</button>
+        <button id="btn-select-fight" type="button" class="big-btn">FIGHT!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ STAGE CLEAR ============ -->
+  <div id="screen-stage" class="screen overlay">
+    <div class="panel center-panel">
+      <h2 id="stage-clear-title">STAGE 1 CLEAR!</h2>
+      <p id="stage-clear-info"></p>
+      <button id="btn-stage-next" type="button" class="big-btn">NEXT STAGE</button>
+      <button id="btn-stage-menu" type="button" class="big-btn ghost">QUIT TO TITLE</button>
+    </div>
+  </div>
+
+  <!-- ============ GAME OVER ============ -->
+  <div id="screen-gameover" class="screen overlay">
+    <div class="panel center-panel">
+      <h2 id="go-title">GAME OVER</h2>
+      <p id="go-sub"></p>
+      <div class="go-score-label">FINAL SCORE</div>
+      <div id="go-score">0</div>
+      <div id="go-grade">GRADE —</div>
+      <div id="go-best"></div>
+      <button id="btn-go-retry" type="button" class="big-btn">RETRY LADDER</button>
+      <button id="btn-go-menu" type="button" class="big-btn ghost">BACK TO TITLE</button>
+    </div>
+  </div>
+
+  <!-- ============ MOVE LIST MODAL ============ -->
+  <div id="modal-moves" class="modal">
+    <div class="modal-panel">
+      <button id="modal-moves-close" type="button" class="modal-close">✕</button>
+      <div id="moves-body"></div>
+    </div>
+  </div>
+
+  <!-- ============ KEYBIND MODAL ============ -->
+  <div id="modal-keys" class="modal">
+    <div class="modal-panel">
+      <button id="modal-keys-close" type="button" class="modal-close">✕</button>
+      <h3>CUSTOM KEYBINDS</h3>
+      <p class="modal-sub">Saved to this browser. Works offline.</p>
+      <div id="keys-list"></div>
+      <div class="keys-presets">
+        <button id="btn-keys-default" type="button" class="big-btn ghost">WASD + JKL</button>
+        <button id="btn-keys-alt" type="button" class="big-btn ghost">ARROWS + ZXC</button>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
